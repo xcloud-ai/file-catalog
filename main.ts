@@ -1,5 +1,5 @@
 /*
- * 文件目录生成器 - main.ts（唯一构建源，v1.3.4）
+ * 文件目录生成器 - main.ts（唯一构建源，v1.3.5）
  *
  * 修改后执行 npm run build 生成 main.js（esbuild，CJS，external obsidian）。
  *
@@ -32,11 +32,15 @@ interface CatalogStyle {
   fontSize: string;
   lineHeight: string;
   indentSize: string;
+  // 目录首行文件名颜色；留空跟随主题强调色
+  titleColor: string;
 }
 
 interface PluginSettings {
   language: "zh" | "en";
   headingLevels: Record<number, boolean>;
+  // 目录首行是否显示被引用笔记文件名（默认开启）
+  showFileName?: boolean;
   // 旧版自定义快捷键字段：仅迁移时读取，迁移完成后从 data.json 中移除
   hotkeyConfigs?: Array<{ commandId: string; name?: string; hotkey: Hotkey | null }>;
   style: CatalogStyle;
@@ -83,11 +87,16 @@ const I18N: Record<string, Record<string, string>> = {
     // 设置 - 标题层级
     setting_heading_levels: "显示的标题层级",
     setting_heading_levels_desc: "勾选要在目录中显示的标题层级，默认 H2 + H3",
+    setting_show_filename: "首行显示被引用笔记文件名",
+    setting_show_filename_desc: "开启后目录首行显示目标笔记的文件名（可点击），关闭则只显示标题列表",
     // 设置 - 快捷键
     sec_hotkey: "快捷键设置",
     hotkey_desc: "在 Obsidian 原生「快捷键」设置页中配置。点击下方按钮自动打开该页面并定位到对应命令，冲突由系统原生提示。",
     // 设置 - 目录样式
     sec_style: "目录样式",
+    setting_title_color: "文件名行颜色",
+    setting_title_color_desc: "目录首行文件名的颜色（如 #7c3aed），留空跟随主题强调色",
+    setting_title_color_placeholder: "留空跟随主题",
     setting_link_color: "超链接标题颜色",
     setting_link_color_desc: "含 [[]] 链接的标题颜色（如 #7c3aed），留空使用 Obsidian 默认",
     setting_static_color: "无链接标题颜色",
@@ -139,11 +148,16 @@ const I18N: Record<string, Record<string, string>> = {
     // Settings - heading levels
     setting_heading_levels: "Displayed heading levels",
     setting_heading_levels_desc: "Check heading levels to display in the catalog, default H2 + H3",
+    setting_show_filename: "Show referenced note name on first line",
+    setting_show_filename_desc: "When enabled, the first line shows the target note name (clickable); disable to show only the heading list",
     // Settings - hotkey
     sec_hotkey: "Hotkey Settings",
     hotkey_desc: "Configured in Obsidian's native Hotkeys settings. Click the button below to open that page and locate the command automatically; conflicts are flagged natively.",
     // Settings - style
     sec_style: "Catalog Style",
+    setting_title_color: "File name line color",
+    setting_title_color_desc: "Color of the first-line note name (e.g. #7c3aed). Leave empty to follow the theme accent color.",
+    setting_title_color_placeholder: "Empty = theme",
     setting_link_color: "Link heading color",
     setting_link_color_desc: "Color for headings with [[]] links (e.g. #7c3aed). Leave empty for Obsidian default.",
     setting_static_color: "Non-link heading color",
@@ -174,12 +188,14 @@ const I18N: Record<string, Record<string, string>> = {
 const DEFAULT_SETTINGS: PluginSettings = {
   language: "zh",
   headingLevels: { 1: false, 2: true, 3: true, 4: false, 5: false, 6: false },
+  showFileName: true,
   style: {
     linkColor: "",
     staticColor: "",
     fontSize: "",
     lineHeight: "1.4",
     indentSize: "20",
+    titleColor: "",
   },
 };
 
@@ -522,7 +538,7 @@ class FileCatalogPlugin extends Plugin {
     // 渲染后覆盖超链接颜色
     const linkColor = cssColor(s.linkColor);
     if (linkColor && el.isConnected) {
-      el.querySelectorAll("a.internal-link:not(.catalog-static-link)").forEach((a: HTMLElement) => {
+      el.querySelectorAll("a.internal-link:not(.catalog-static-link):not(.catalog-title-link)").forEach((a: HTMLElement) => {
         a.style.color = linkColor;
       });
     }
@@ -599,7 +615,20 @@ class FileCatalogPlugin extends Plugin {
       }
     }
 
-    return lines.join("\n");
+    // 首行显示被引用笔记的文件名（不含 .md，可点击跳转），与下方标题列表区分。
+    // 用独立 div 便于按主题变量着色，且不会被当成一条目录项；开关关闭时不输出该行。
+    if (this.settings.showFileName === false) return lines.join("\n");
+    const displayName = String(file.basename || fileName || "").replace(/\.md$/i, "");
+    const linkPath = String(file.path || fileName || "").replace(/\.md$/i, "");
+    // 自定义颜色只写在这个 <a> 上（作用域仅首行文件名文本），
+    // 不会影响目录容器、设置面板、模态或其它元素的背景与文字色；
+    // 未设置时留空，由 CSS 回落到主题强调色。
+    const titleColor = cssColor((this.settings.style && this.settings.style.titleColor) || "");
+    const titleStyle = titleColor ? ` style="color: ${escapeHtml(titleColor)};"` : "";
+    const titleLine =
+      `<div class="file-catalog-title"><a data-href="${escapeHtml(linkPath)}" href="${escapeHtml(linkPath)}" class="internal-link catalog-title-link"${titleStyle}>${escapeHtml(displayName)}</a></div>`;
+
+    return titleLine + "\n\n" + lines.join("\n");
   }
 
   async loadSettings(): Promise<void> {
@@ -781,6 +810,21 @@ class FileCatalogSettingTab extends PluginSettingTab {
       wrapper.createEl("span", { text: `H${level}` });
     }
 
+    // ---- 首行文件名开关 ----
+    new Setting(containerEl)
+      .setName(this.t("setting_show_filename"))
+      .setDesc(this.t("setting_show_filename_desc"))
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.showFileName !== false)
+          .onChange(async (value) => {
+            this.plugin.settings.showFileName = value;
+            await this.plugin.saveSettings();
+            // 开关变化 → 已有目录块即时重渲染
+            this.plugin.scheduleCatalogRefresh();
+          })
+      );
+
     // ---- 快捷键设置（跳转 Obsidian 原生设置页并定位） ----
     containerEl.createEl("hr", { cls: "fc-divider" });
     new Setting(containerEl).setName(this.t("sec_hotkey")).setHeading();
@@ -797,6 +841,19 @@ class FileCatalogSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName(this.t("sec_style")).setHeading();
 
     const style = this.plugin.settings.style || ({} as CatalogStyle);
+
+    new Setting(containerEl)
+      .setName(this.t("setting_title_color"))
+      .setDesc(this.t("setting_title_color_desc"))
+      .addText((text) =>
+        text
+          .setPlaceholder(this.t("setting_title_color_placeholder"))
+          .setValue(style.titleColor || "")
+          .onChange((value) => {
+            this.plugin.settings.style.titleColor = value.trim();
+            this._scheduleStyleSave();
+          })
+      );
 
     new Setting(containerEl)
       .setName(this.t("setting_link_color"))

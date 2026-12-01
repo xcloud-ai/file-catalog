@@ -33,6 +33,23 @@
   font-style: italic;
 }
 
+/* 目录首行：被引用笔记的文件名（主题变量着色，浅色/深色主题均清晰） */
+.file-catalog .file-catalog-title {
+  margin: 2px 0 6px 0;
+  font-size: 1.05em;
+  font-weight: 600;
+  line-height: var(--fc-line-height, 1.4);
+  /* 默认跟随主题强调色；自定义颜色由元素内联 style 覆盖 */
+  color: var(--text-accent, var(--link-color, #7c3aed));
+}
+.file-catalog .file-catalog-title a.internal-link {
+  color: inherit;
+  text-decoration: none;
+}
+.file-catalog .file-catalog-title a.internal-link:hover {
+  text-decoration: underline;
+}
+
 /* 静态链接（不含 [[]] 的标题）：黑色，可点击但不被 Obsidian 追踪 */
 /* 用高特异性选择器覆盖 Obsidian 默认链接颜色，不使用强制优先级标记 */
 .file-catalog .catalog-static-link {
