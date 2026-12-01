@@ -1,12 +1,7 @@
 /*
- * 文件目录生成器 - main.ts (TypeScript 源码参考)
+ * 文件目录生成器 - main.ts（唯一构建源，v1.3.2）
  *
- * 这是 main.js 的 TypeScript 版本，供需要类型检查或二次开发的用户参考。
- * 编译方法（需要 obsidian、@types/node、esbuild）：
- *   npm install obsidian @types/node esbuild
- *   esbuild main.ts --bundle --external:obsidian --format=cjs --outfile=main.js
- *
- * 已提供编译好的 main.js，通常无需自行编译。
+ * 修改后执行 npm run build 生成 main.js（esbuild，CJS，external obsidian）。
  *
  * 功能：
  *   1. 代码块处理器：```filecatalog\n[[文件名]]\n``` → 动态渲染标题目录
@@ -15,8 +10,16 @@
  *   3. 自定义标题层级：可选择 H1-H6 哪些层级显示，默认 H2+H3
  *   4. 快捷键：跳转 Obsidian 原生「快捷键」设置页配置（自动定位命令，冲突由系统提示）
  *   5. 中英双语 UI，可在设置面板切换语言
+ *
+ * 构建：npm run build（esbuild，CJS，external obsidian，target es2018，minify）
  */
-import { App, MarkdownRenderer, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
+import type { App } from "obsidian";
+
+/* obsidian 运行时 API 显式 require（Obsidian 不注入全局），类型取自 obsidian 包 */
+declare const require: (id: string) => any;
+declare const module: { exports: any };
+const { Plugin, MarkdownRenderer, MarkdownRenderChild, Notice, PluginSettingTab, Setting } =
+  require("obsidian") as typeof import("obsidian");
 
 interface Hotkey {
   modifiers: string[];
@@ -185,16 +188,16 @@ const DEFAULT_SETTINGS: PluginSettings = {
 // ================================================================
 
 // 打开 Obsidian 原生快捷键设置页，可选自动填入搜索词定位到指定命令
-// 依赖设置页内部 API：activeTab.searchComponent.inputEl（1.x 实测存在）。
-// 注意：搜索过滤绑定在搜索框 input 事件的 onChange 链路上，程序化赋值
-// 必须派发 input 事件才会触发过滤；设置页渲染完成时机不定，用「输入框
-// 元素引用连续两轮稳定」判定就绪，避免竞态导致只填词不过滤。
-function openHotkeysSettings(app: App, searchQuery?: string): boolean {
+// 1.15.x 的快捷键页提供 setQuery()（内部会赋值 + focus + 重渲染列表），优先使用；
+// 旧版本没有时退回 searchComponent.inputEl + 派发 input 事件的兼容路径。
+// 通过 openTabById 的返回值拿到目标页，避免再靠“某个方法是否存在”猜测标签页。
+function openHotkeysSettings(app: App, searchQuery?: string, plugin?: any): boolean {
+  const setting = (app as any).setting;
   let opened = false;
+  let hotkeyTab: any = null;
   try {
-    const setting = (app as any).setting;
     if (setting && typeof setting.openTabById === "function") {
-      setting.openTabById("hotkeys");
+      hotkeyTab = setting.openTabById("hotkeys") || null;
       opened = true;
     }
   } catch {}
@@ -202,26 +205,33 @@ function openHotkeysSettings(app: App, searchQuery?: string): boolean {
     try { (app as any).openSettings(); opened = true; } catch {}
   }
   if (!opened) {
-    try { app.commands.executeCommandById("app:open-settings" as any); opened = true; } catch {}
+    try { (app as any).commands.executeCommandById("app:open-settings"); opened = true; } catch {}
   }
   if (opened) {
+    // 插件卸载后停止轮询，避免残留定时器继续操作设置页
+    let cancelled = false;
+    if (plugin && typeof plugin.register === "function") {
+      plugin.register(() => { cancelled = true; });
+    }
     let lastInput: any = null;
     let stableRounds = 0;
     let attempts = 25;
     const locate = (): void => {
+      if (cancelled) return;
       try {
-        const setting = (app as any).setting;
-        let tab = setting && setting.activeTab;
-        // 兜底路径可能停在别的设置页，先确保切到快捷键页
-        if (!tab || typeof tab.updateHotkeyVisibility !== "function") {
-          if (setting && typeof setting.openTabById === "function") {
-            setting.openTabById("hotkeys");
-          }
-          tab = setting && setting.activeTab;
+        const s = (app as any).setting;
+        if (!hotkeyTab && s && typeof s.openTabById === "function") {
+          hotkeyTab = s.openTabById("hotkeys") || null;
         }
+        const tab = hotkeyTab || (s && s.activeTab);
+        // 1.15.x：setQuery 是快捷键页自己维护搜索框与列表的入口
+        if (tab && typeof tab.setQuery === "function") {
+          tab.setQuery(searchQuery || "");
+          return;
+        }
+        // 兼容旧版：搜索过滤绑定在输入框 input 事件上，需派发事件触发过滤
         const input = tab && tab.searchComponent && tab.searchComponent.inputEl;
         if (input) {
-          // 输入框元素跨轮次稳定 → 设置页渲染已完成
           if (input === lastInput) {
             stableRounds++;
           } else {
@@ -229,10 +239,9 @@ function openHotkeysSettings(app: App, searchQuery?: string): boolean {
             lastInput = input;
           }
           input.value = searchQuery || "";
-          // 程序化赋值不触发原生 onChange，派发 input 事件（与手动输入等价）
           input.dispatchEvent(new Event("input", { bubbles: true }));
           input.focus();
-          if (stableRounds >= 1) return; // 输入框已稳定且搜索词生效
+          if (stableRounds >= 1) return;
         }
       } catch {}
       if (--attempts > 0) {
@@ -263,12 +272,65 @@ function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
+// HTML 文本内容转义：只处理 & < >，保留 * _ ` 等 Markdown 行内语法，
+// 使 <a> 里的标题与含链接标题一样能渲染加粗/斜体等格式
+function escapeHtmlText(s: string): string {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+// CSS 长度校验：纯数字补 px，带合法单位保留，非法值回退默认，避免 14px → 14pxpx
+function cssLength(value: string, fallback: string): string {
+  const v = (value || "").trim();
+  if (!v) return fallback;
+  if (/^\d+(?:\.\d+)?$/.test(v)) return v + "px";
+  if (/^\d+(?:\.\d+)?(?:px|em|rem|%|pt|vh|vw)$/.test(v)) return v;
+  return fallback;
+}
+
+// CSS 纯数字校验（行间距等），非法值回退默认
+function cssNumber(value: string, fallback: string): string {
+  const v = (value || "").trim();
+  return /^\d+(?:\.\d+)?$/.test(v) ? v : fallback;
+}
+
+// CSS 颜色校验：只接受浏览器认可的颜色值，非法值忽略，避免把任意 CSS 注入 style
+function cssColor(value: string): string {
+  const v = (value || "").trim();
+  if (!v) return "";
+  try {
+    const css = (globalThis as any).CSS;
+    return css && typeof css.supports === "function" && css.supports("color", v) ? v : "";
+  } catch {
+    return "";
+  }
+}
+
+// 每个目录代码块的登记信息。
+// child 通过 ctx.addChild 绑定到代码块生命周期，块销毁时自动卸载并反注册，
+// 避免插件实例持有已脱离 DOM 的元素。
+interface CatalogRecord {
+  fileName: string;
+  sourcePath: string;
+  child: any;
+  /** 同一元素的渲染串行队列，避免并发渲染交错产生重复内容 */
+  queue: Promise<void>;
+}
+
 // ================================================================
 //  插件主类
 // ================================================================
-export default class FileCatalogPlugin extends Plugin {
+class FileCatalogPlugin extends Plugin {
   settings!: PluginSettings;
   settingTab!: FileCatalogSettingTab;
+  /** 已渲染目录登记表（el -> 记录，自动刷新反查用） */
+  _catalogs!: Map<HTMLElement, CatalogRecord>;
+  /** 目录刷新防抖定时器 */
+  _refreshTimer!: ReturnType<typeof setTimeout> | null;
+  /** 已注册的插入命令对象（切换语言时只改名，不重复 addCommand） */
+  _insertCommand: any = null;
 
   // i18n helper
   t(key: string, params?: Record<string, string>): string {
@@ -299,8 +361,13 @@ export default class FileCatalogPlugin extends Plugin {
     this._refreshTimer = null;
 
     // 1. 代码块处理器（渲染逻辑提取为 renderCatalogBlock，供自动刷新复用）
-    this.registerMarkdownCodeBlockProcessor("filecatalog", async (source: string, el: HTMLElement, ctx: any) => {
-      await this.renderCatalogBlock(el, parseFileName(source), ctx.sourcePath);
+    //    每次处理都把 el 登记到一个 MarkdownRenderChild，通过 ctx.addChild 交给
+    //    Obsidian 管理生命周期：块被重建/关闭时 child 卸载并反注册，避免内存泄漏。
+    this.registerMarkdownCodeBlockProcessor("filecatalog", (source: string, el: HTMLElement, ctx: any) => {
+      const rec = this.getOrCreateRecord(el, ctx && ctx.sourcePath, ctx);
+      rec.fileName = parseFileName(source);
+      rec.sourcePath = (ctx && ctx.sourcePath) || "";
+      return this.renderCatalogBlock(el);
     });
 
     // 2. 目标文件标题变化 → 自动刷新已渲染的目录代码块
@@ -313,7 +380,10 @@ export default class FileCatalogPlugin extends Plugin {
             this._catalogs.delete(el);
             continue;
           }
-          if (rec.fileName === file.path || rec.fileName === file.basename) {
+          // 用链接解析结果比对，支持 [[子目录/笔记]] / [[笔记.md]] / 别名，
+          // 避免只比较 basename 时子目录文件永远匹配不上（导致目录与编号不刷新）
+          const target = this.app.metadataCache.getFirstLinkpathDest(rec.fileName, rec.sourcePath);
+          if (target && target.path === file.path) {
             this.scheduleCatalogRefresh();
             return;
           }
@@ -335,18 +405,26 @@ export default class FileCatalogPlugin extends Plugin {
   //  命令注册（提取为独立方法，切换语言时可重新注册）
   // ================================================================
   registerCommands(): void {
+    const commandName = this.t("cmd_insert_file_catalog");
+    // 切语言/重置时只更新已注册命令的显示名，避免重复 addCommand 累积卸载清理。
+    // Obsidian 的 Plugin.addCommand 会把名称注册为「插件名: 命令名」，这里保持一致。
+    if (this._insertCommand) {
+      this._insertCommand.name = `${this.manifest.name}: ${commandName}`;
+      return;
+    }
     // 命令：插入文件目录
     //   - 有选中文本（如 [[test]]）→ 直接替换为目录
     //   - 无选中文本 → 插入 ```filecatalog 代码块框架，光标定位到内部
-    this.addCommand({
+    this._insertCommand = this.addCommand({
       id: "insert",
-      name: this.t("cmd_insert_file_catalog"),
-      editorCallback: (editor: any) => {
+      name: commandName,
+      editorCallback: (editor: any, ctx: any) => {
         const selection = editor.getSelection();
         if (selection) {
           const fileName = parseFileName(selection);
           if (fileName) {
-            const markdown = this.generateCatalog(fileName);
+            // 用当前笔记路径解析链接，子目录里的相对/同名文件才能定位正确
+            const markdown = this.generateCatalog(fileName, ctx && ctx.file ? ctx.file.path : "");
             // 选中首部若非行边界（前面同行还有文字），目录前补换行防粘连；块尾固定换行
             const from = editor.getCursor("from");
             let block = markdown + "\n";
@@ -379,37 +457,75 @@ export default class FileCatalogPlugin extends Plugin {
   onunload() {
     // 设置面板有未落盘的防抖输入时立即写盘
     if (this.settingTab) this.settingTab.flushStyleSave();
-    // 清理目录登记表与待执行的刷新定时器
-    if (this._refreshTimer) clearTimeout(this._refreshTimer);
+    // 清理待执行的刷新定时器；目录子组件由 Obsidian 按 ctx 生命周期卸载
+    if (this._refreshTimer) {
+      clearTimeout(this._refreshTimer);
+      this._refreshTimer = null;
+    }
     this._catalogs.clear();
+  }
+
+  // 取得（或创建）某个代码块元素的登记记录。
+  // 首次创建时用 ctx.addChild 把 MarkdownRenderChild 交给 Obsidian，
+  // 块销毁时 child 自动卸载并反注册，_catalogs 不会长期持有脱离 DOM 的元素。
+  private getOrCreateRecord(el: HTMLElement, sourcePath: string, ctx?: any): CatalogRecord {
+    let rec = this._catalogs.get(el);
+    if (rec) return rec;
+    const child = new MarkdownRenderChild(el);
+    rec = { fileName: "", sourcePath: sourcePath || "", child, queue: Promise.resolve() };
+    this._catalogs.set(el, rec);
+    if (ctx && typeof ctx.addChild === "function") {
+      ctx.addChild(child);
+      child.register(() => {
+        if (this._catalogs.get(el) === rec) this._catalogs.delete(el);
+      });
+    }
+    return rec;
   }
 
   // ================================================================
   //  目录代码块渲染（含登记，供自动刷新复用）
   // ================================================================
-  async renderCatalogBlock(el: HTMLElement, fileName: string, sourcePath: string): Promise<void> {
-    if (!fileName) {
-      this._catalogs.delete(el);
-      el.createEl("p", { text: this.t("error_input_filename"), cls: "catalog-error" });
+  renderCatalogBlock(el: HTMLElement): Promise<void> {
+    const rec = this._catalogs.get(el);
+    if (!rec) return Promise.resolve();
+    // 串行化同一元素的渲染，避免并发 render 交错导致内容重复
+    rec.queue = rec.queue.then(() => this.renderCatalogBlockNow(el, rec)).catch((e) => {
+      console.error("[file-catalog] 渲染目录失败:", e);
+    });
+    return rec.queue;
+  }
+
+  private async renderCatalogBlockNow(el: HTMLElement, rec: CatalogRecord): Promise<void> {
+    if (!el.isConnected) {
+      if (this._catalogs.get(el) === rec) this._catalogs.delete(el);
       return;
     }
     el.empty();
     el.addClass("file-catalog");
-    // 应用自定义样式（CSS 变量）
+    if (!rec.fileName) {
+      el.createEl("p", { text: this.t("error_input_filename"), cls: "catalog-error" });
+      return;
+    }
+    // 应用自定义样式（CSS 变量，先校验避免 14px→14pxpx / 非法颜色注入）
     const s = this.settings.style || ({} as CatalogStyle);
-    if (s.lineHeight) el.style.setProperty("--fc-line-height", s.lineHeight);
-    if (s.fontSize) el.style.setProperty("--fc-font-size", s.fontSize + "px");
-    if (s.indentSize) el.style.setProperty("--fc-indent", s.indentSize + "px");
-    if (s.staticColor) el.style.setProperty("--fc-static-color", s.staticColor);
-    const markdown = this.generateCatalog(fileName, sourcePath);
-    await MarkdownRenderer.renderMarkdown(markdown, el, sourcePath, this);
+    el.style.setProperty("--fc-line-height", cssNumber(s.lineHeight, "1.4"));
+    const fontSize = cssLength(s.fontSize, "");
+    const indentSize = cssLength(s.indentSize, "20px");
+    if (fontSize) el.style.setProperty("--fc-font-size", fontSize);
+    if (indentSize) el.style.setProperty("--fc-indent", indentSize);
+    const staticColor = cssColor(s.staticColor);
+    if (staticColor) el.style.setProperty("--fc-static-color", staticColor);
+    const markdown = this.generateCatalog(rec.fileName, rec.sourcePath);
+    // 传块级 MarkdownRenderChild，而不是插件实例：渲染产生的子组件随代码块卸载
+    await MarkdownRenderer.render(this.app, markdown, el, rec.sourcePath, rec.child);
     // 渲染后覆盖超链接颜色
-    if (s.linkColor) {
+    const linkColor = cssColor(s.linkColor);
+    if (linkColor && el.isConnected) {
       el.querySelectorAll("a.internal-link:not(.catalog-static-link)").forEach((a: HTMLElement) => {
-        a.style.color = s.linkColor;
+        a.style.color = linkColor;
       });
     }
-    this._catalogs.set(el, { fileName, sourcePath });
   }
 
   // 防抖刷新所有已登记目录（目标文件标题/设置变化后 500ms 统一重渲染）
@@ -417,12 +533,14 @@ export default class FileCatalogPlugin extends Plugin {
     if (this._refreshTimer) clearTimeout(this._refreshTimer);
     this._refreshTimer = setTimeout(async () => {
       this._refreshTimer = null;
-      for (const [el, rec] of this._catalogs) {
+      // 快照迭代，避免渲染过程中 Map 变动影响遍历
+      const entries = Array.from(this._catalogs.entries());
+      for (const [el, rec] of entries) {
         if (!el.isConnected) {
-          this._catalogs.delete(el);
+          if (this._catalogs.get(el) === rec) this._catalogs.delete(el);
           continue;
         }
-        await this.renderCatalogBlock(el, rec.fileName, rec.sourcePath);
+        await this.renderCatalogBlock(el);
       }
     }, 500);
   }
@@ -431,7 +549,7 @@ export default class FileCatalogPlugin extends Plugin {
   //  核心：生成目录 markdown
   // ================================================================
   generateCatalog(fileName: string, sourcePath: string = ""): string {
-    const staticColor = (this.settings.style && this.settings.style.staticColor) || "";
+    const staticColor = cssColor((this.settings.style && this.settings.style.staticColor) || "");
     const file = this.app.metadataCache.getFirstLinkpathDest(fileName, sourcePath) as any;
     if (!file) {
       return `> [!ERROR] ${this.t("callout_error_title")}\n> ${this.t("msg_file_not_found", { fileName })}`;
@@ -463,10 +581,14 @@ export default class FileCatalogPlugin extends Plugin {
         // 含 [[]] 链接 → 保留原样（Obsidian 渲染为蓝色链接，会被追踪）
         lines.push(`${indent}- ${rawHeading}`);
       } else {
-        // 不含链接 → HTML <a> 标签（黑色，可点击跳转但不被 Obsidian 追踪，不实时更新）
+        // 不含链接 → HTML <a> 标签（可点击跳转但不被 Obsidian 追踪）。
+        // 内层用文本转义而非全转义，保留 **加粗**/*斜体*/`代码` 等行内格式，
+        // 与含链接标题的展示保持一致；若标题自带 Markdown 链接则退回全转义，
+        // 避免生成嵌套 <a>。
         const href = `${fileName}#${rawHeading}`;
         const styleAttr = staticColor ? ` style="color: ${escapeHtml(staticColor)};"` : "";
-        lines.push(`${indent}- <a data-href="${escapeHtml(href)}" href="${escapeHtml(href)}" class="internal-link catalog-static-link" target="_blank" rel="noopener"${styleAttr}>${escapeHtml(rawHeading)}</a>`);
+        const inner = /\]\([^)]*\)/.test(rawHeading) ? escapeHtml(rawHeading) : escapeHtmlText(rawHeading);
+        lines.push(`${indent}- <a data-href="${escapeHtml(href)}" href="${escapeHtml(href)}" class="internal-link catalog-static-link"${styleAttr}>${inner}</a>`);
       }
     }
 
@@ -474,15 +596,13 @@ export default class FileCatalogPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const data = (await this.loadData()) || {};
+    // 嵌套字段按默认值逐键合并，旧版 data.json 缺少子键时也能补齐
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+    this.settings.headingLevels = Object.assign({}, DEFAULT_SETTINGS.headingLevels, data.headingLevels);
+    this.settings.style = Object.assign({}, DEFAULT_SETTINGS.style, data.style);
     if (!this.settings.language) {
       this.settings.language = "zh";
-    }
-    if (!this.settings.headingLevels) {
-      this.settings.headingLevels = Object.assign({}, DEFAULT_SETTINGS.headingLevels);
-    }
-    if (!this.settings.style) {
-      this.settings.style = Object.assign({}, DEFAULT_SETTINGS.style);
     }
   }
 
@@ -778,7 +898,7 @@ class FileCatalogSettingTab extends PluginSettingTab {
       .setDesc(this.t("hotkey_native_desc"))
       .addButton((btn) =>
         btn.setButtonText(this.t("btn_locate_hotkey")).onClick(() => {
-          const ok = openHotkeysSettings(this.app, displayName);
+          const ok = openHotkeysSettings(this.app, displayName, this.plugin);
           if (ok) {
             new Notice(this.t("notice_hotkeys_located", { name: displayName }), 4000);
           } else {
@@ -788,3 +908,5 @@ class FileCatalogSettingTab extends PluginSettingTab {
       );
   }
 }
+
+module.exports = FileCatalogPlugin;

@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "module": "ESNext",
+    "target": "ES2018",
+    "moduleResolution": "node",
+    "allowJs": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "lib": ["DOM", "ES2018"],
+    "types": []
+  },
+  "include": ["main.ts"]
+}
