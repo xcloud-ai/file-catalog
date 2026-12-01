@@ -18,6 +18,7 @@ Reads headings from a specified Markdown file and generates a clickable, hierarc
 - **命令双模式**：选中 `[[test]]` → 直接替换为目录；无选中 → 插入代码块框架（内含 [[]] 占位），光标定位到 [[ 与 ]] 之间
 - **标题层级自定义**：可选择 H1-H6 哪些层级显示，默认 H2 + H3
 - **样式自定义**：可配置超链接/无链接标题颜色、字体大小、行间距、层级缩进
+- **层级清晰的目录样式**：细引导线 + 小圆点表达层级，首行文件名与标题列表用细分割线分开，链接悬停有极淡背景反馈（全部使用主题变量，浅色/深色均适配）
 - **颜色区别**：含 `[[]]` 链接的标题显示蓝色，不含链接的标题显示黑色
 - **不实时更新**：不含链接的标题用 HTML `<a>` 标签，不被 Obsidian 追踪，文件重命名时不自动更新
 - **快捷键配置**：设置面板一键跳转 Obsidian 原生「快捷键」设置页并自动定位到命令，冲突由系统原生提示
@@ -31,6 +32,7 @@ Reads headings from a specified Markdown file and generates a clickable, hierarc
 - Command dual-mode: replace selected `[[file]]` with TOC, or insert code block frame with a [[]] placeholder and cursor between the brackets
 - Custom heading levels: select H1-H6 to display, default H2 + H3
 - Style customization: link/static color, font size, line height, indent
+- Clear hierarchy: thin guide lines and small dots for levels, a subtle divider between the note name and the heading list, and a faint hover background on links (theme variables only, works in light and dark)
 - Color distinction: linked headings blue, static headings black
 - Hotkey configuration: one-click jump to the native Hotkeys settings page with auto-locate; conflicts are flagged natively
 
@@ -155,9 +157,9 @@ test
 
 ## 版本
 
-> 本版本为 **1.3.5**，最低要求 **Obsidian 1.4.0**。
+> 本版本为 **1.3.6**，最低要求 **Obsidian 1.4.0**。
 
-版本号以 `manifest.json` 为唯一来源；设置页标题显示 `v1.3.5`，`versions.json` 记录版本与最低 Obsidian 版本的对应关系，构建产物 `main.js` 顶部注释同样标记 `1.3.5`。
+版本号以 `manifest.json` 为唯一来源；设置页标题显示 `v1.3.6`，`versions.json` 记录版本与最低 Obsidian 版本的对应关系，构建产物 `main.js` 顶部注释同样标记 `1.3.6`。
 
 ## 许可证
 

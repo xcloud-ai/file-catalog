@@ -4,27 +4,72 @@
 .file-catalog ul {
   list-style: none;
   padding-left: 0;
-  margin: 8px 0;
+  margin: 0;
 }
 
-.file-catalog li {
-  padding: 1px 0;
+/* 每一条目录项：左侧预留项目符号位，行距统一走 --fc-line-height */
+/* 选择器与该行数置平 Obsidian 默认的 .markdown-rendered ul > li（margin-inline-start: 3ch），
+   让每级缩进只由 --fc-indent 决定，未被主题额外加宽 */
+.file-catalog ul > li {
+  position: relative;
+  padding: 1px 0 1px 14px;
+  margin: 0;
   line-height: var(--fc-line-height, 1.4);
   font-size: var(--fc-font-size, 1em);
 }
 
+/* 层级引导线：嵌套层级用极细竖线表达，颜色取主题边框变量，浅色/深色均可见 */
 .file-catalog ul ul {
   padding-left: var(--fc-indent, 20px);
+  margin: 0;
+  border-left: 1px solid var(--background-modifier-border, rgba(128, 128, 128, 0.25));
+}
+
+/* 项目符号：小圆点，与引导线配合区分层级；悬停时随链接轻微变强调色 */
+.file-catalog li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: calc(var(--fc-line-height, 1.4) * 0.5em);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-faint, #999);
+  transform: translateY(-50%);
+  transition: background-color 0.12s ease;
+}
+
+/* 深层级同样取消 Obsidian 给嵌套 li 的 margin-inline-start（.markdown-rendered ul ul > li） */
+.file-catalog ul ul > li {
+  margin-inline-start: 0;
+}
+
+/* 深层级的圆点略小，弱化视觉噪声，层级仍清晰 */
+.file-catalog ul ul li::before {
+  width: 3px;
+  height: 3px;
+}
+
+.file-catalog li:hover::before {
+  background: var(--text-accent, #7c3aed);
 }
 
 .file-catalog .internal-link {
   color: var(--text-accent, #7c3aed);
   text-decoration: none;
   cursor: pointer;
+  border-radius: 4px;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.file-catalog .internal-link:hover {
-  text-decoration: underline;
+/* 目录项内链接的悬停反馈：极淡背景，内边距用负外边距抵消，不改变排版 */
+.file-catalog li > .internal-link {
+  padding: 1px 5px;
+  margin: 0 -5px;
+}
+
+.file-catalog li > .internal-link:hover {
+  background-color: var(--background-modifier-hover, rgba(128, 128, 128, 0.12));
 }
 
 /* 错误提示 */
@@ -34,23 +79,29 @@
 }
 
 /* 目录首行：被引用笔记的文件名（主题变量着色，浅色/深色主题均清晰） */
+/* 用细分割线 + 下间距与标题列表分开，不额外加装饰元素 */
 .file-catalog .file-catalog-title {
-  margin: 2px 0 6px 0;
+  margin: 0 0 8px 0;
+  /* 左内边距与目录项文字起点对齐（目录项已预留 14px 项目符号位） */
+  padding: 0 0 6px 14px;
   font-size: 1.05em;
   font-weight: 600;
   line-height: var(--fc-line-height, 1.4);
   /* 默认跟随主题强调色；自定义颜色由元素内联 style 覆盖 */
   color: var(--text-accent, var(--link-color, #7c3aed));
+  border-bottom: 1px solid var(--background-modifier-border, rgba(128, 128, 128, 0.25));
 }
 .file-catalog .file-catalog-title a.internal-link {
   color: inherit;
   text-decoration: none;
+  padding: 1px 4px;
+  margin: 0 -4px;
 }
 .file-catalog .file-catalog-title a.internal-link:hover {
-  text-decoration: underline;
+  background-color: var(--background-modifier-hover, rgba(128, 128, 128, 0.12));
 }
 
-/* 静态链接（不含 [[]] 的标题）：黑色，可点击但不被 Obsidian 追踪 */
+/* 静态链接（不含 [[]] 的标题）：正文色，可点击但不被 Obsidian 追踪 */
 /* 用高特异性选择器覆盖 Obsidian 默认链接颜色，不使用强制优先级标记 */
 .file-catalog .catalog-static-link {
   color: var(--fc-static-color, var(--text-normal, currentColor));
@@ -58,7 +109,6 @@
 }
 
 .file-catalog .catalog-static-link:hover {
-  text-decoration: underline;
   color: var(--text-accent, #7c3aed);
 }
 

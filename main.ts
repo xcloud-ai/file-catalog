@@ -1,5 +1,5 @@
 /*
- * 文件目录生成器 - main.ts（唯一构建源，v1.3.5）
+ * 文件目录生成器 - main.ts（唯一构建源，v1.3.6）
  *
  * 修改后执行 npm run build 生成 main.js（esbuild，CJS，external obsidian）。
  *
