@@ -1,5 +1,5 @@
 /*
- * 文件目录生成器 - main.ts（唯一构建源，v1.3.3）
+ * 文件目录生成器 - main.ts（唯一构建源，v1.3.4）
  *
  * 修改后执行 npm run build 生成 main.js（esbuild，CJS，external obsidian）。
  *
@@ -569,11 +569,18 @@ class FileCatalogPlugin extends Plugin {
       return `> [!INFO] ${this.t("callout_info_title")}\n> ${this.t("msg_no_matching_headings", { fileName, enabled: enabled || this.t("label_none") })}`;
     }
 
-    const minLevel = Math.min(...headings.map((h: any) => h.level));
     const lines: string[] = [];
+    // 已显示祖先标题的层级栈：缩进按“祖先数量”计算，而不是绝对级别差。
+    // 标题跳级（如 H2→H4、H3→H5）时一次只缩进一级，
+    // 避免多级缩进超出 Markdown 可解析的列表嵌套范围，导致条目被当成正文而丢失。
+    const levelStack: number[] = [];
 
     for (const h of headings) {
-      const indent = "    ".repeat(h.level - minLevel);
+      while (levelStack.length && levelStack[levelStack.length - 1] >= h.level) {
+        levelStack.pop();
+      }
+      const indent = "    ".repeat(levelStack.length);
+      levelStack.push(h.level);
       const rawHeading = h.heading;
       const hasLink = /\[\[.*?\]\]/.test(rawHeading);
 

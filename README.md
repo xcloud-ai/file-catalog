@@ -151,9 +151,9 @@ test
 
 ## 版本
 
-> 本版本为 **1.3.3**，最低要求 **Obsidian 1.4.0**。
+> 本版本为 **1.3.4**，最低要求 **Obsidian 1.4.0**。
 
-版本号以 `manifest.json` 为唯一来源；设置页标题显示 `v1.3.3`，`versions.json` 记录版本与最低 Obsidian 版本的对应关系，构建产物 `main.js` 顶部注释同样标记 `1.3.3`。
+版本号以 `manifest.json` 为唯一来源；设置页标题显示 `v1.3.4`，`versions.json` 记录版本与最低 Obsidian 版本的对应关系，构建产物 `main.js` 顶部注释同样标记 `1.3.4`。
 
 ## 许可证
 
