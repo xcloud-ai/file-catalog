@@ -141,13 +141,19 @@ test
 
 ## 技术说明
 
-- 纯 JavaScript 实现（`main.js`），无需编译，直接可用
-- `main.ts` 为 TypeScript 源码参考，供二次开发使用
+- TypeScript 源码（`main.ts`）经 esbuild 构建为 `main.js`
+- `main.ts` 为唯一构建源；修改后执行 `npm run build` 重新生成 `main.js`
 - 使用 `metadataCache.getFileCache` 读取标题元数据
-- 使用 `MarkdownRenderer.renderMarkdown` 渲染目录
+- 使用 `MarkdownRenderer.render` 渲染目录
 - 快捷键由 Obsidian 原生 hotkeys.json 持久化；旧版 data.json 中的自定义快捷键在启动时一次性迁移（尊重原生已有值，迁移后移除旧字段）
 - 设置面板提供「打开并定位」按钮，跳转原生快捷键设置页并自动填入命令名搜索定位
 - CSS 不使用 `!important`，通过提高选择器特异性覆盖默认样式
+
+## 版本
+
+> 本版本为 **1.3.3**，最低要求 **Obsidian 1.4.0**。
+
+版本号以 `manifest.json` 为唯一来源；设置页标题显示 `v1.3.3`，`versions.json` 记录版本与最低 Obsidian 版本的对应关系，构建产物 `main.js` 顶部注释同样标记 `1.3.3`。
 
 ## 许可证
 

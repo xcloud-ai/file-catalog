@@ -1,5 +1,5 @@
 /*
- * 文件目录生成器 - main.ts（唯一构建源，v1.3.2）
+ * 文件目录生成器 - main.ts（唯一构建源，v1.3.3）
  *
  * 修改后执行 npm run build 生成 main.js（esbuild，CJS，external obsidian）。
  *
@@ -718,12 +718,20 @@ class FileCatalogSettingTab extends PluginSettingTab {
     return this.plugin.t(key, params);
   }
 
+  // 版本号以 manifest.json 为唯一来源，升级时无需改代码
+  getVersion(): string {
+    const v = this.plugin.manifest && this.plugin.manifest.version;
+    return v ? String(v) : "";
+  }
+
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
 
-    // ---- 标准头：英文名（中文名）+ 描述（官方要求 setHeading，禁止直接创建 h2/h3） ----
-    new Setting(containerEl).setName(this.t("setting_title")).setHeading();
+    // ---- 标准头：标题带版本号（与 mermaid-lazy-render 一致），描述在下方 ----
+    const version = this.getVersion();
+    const title = version ? `${this.t("setting_title")} v${version}` : this.t("setting_title");
+    new Setting(containerEl).setName(title).setHeading();
     containerEl.createDiv({ cls: "fc-desc", text: this.t("setting_header_desc") });
 
     // ---- 界面语言切换器（置顶） ----

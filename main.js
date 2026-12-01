@@ -1,7 +1,4 @@
-/*
- * XU File Catalog v1.3.2 — built from main.ts via esbuild
- * 请勿直接编辑 main.js；修改 main.ts 后执行 npm run build
- */
+/* XU File Catalog 1.3.3 — built from main.ts via esbuild */
 
 // main.ts
 var { Plugin, MarkdownRenderer, MarkdownRenderChild, Notice, PluginSettingTab, Setting } = require("obsidian");
@@ -558,10 +555,17 @@ var FileCatalogSettingTab = class extends PluginSettingTab {
   t(key, params) {
     return this.plugin.t(key, params);
   }
+  // 版本号以 manifest.json 为唯一来源，升级时无需改代码
+  getVersion() {
+    const v = this.plugin.manifest && this.plugin.manifest.version;
+    return v ? String(v) : "";
+  }
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    new Setting(containerEl).setName(this.t("setting_title")).setHeading();
+    const version = this.getVersion();
+    const title = version ? `${this.t("setting_title")} v${version}` : this.t("setting_title");
+    new Setting(containerEl).setName(title).setHeading();
     containerEl.createDiv({ cls: "fc-desc", text: this.t("setting_header_desc") });
     new Setting(containerEl).setName(this.t("setting_language")).setDesc(this.t("setting_language_desc")).addDropdown(
       (dropdown) => dropdown.addOption("zh", this.t("lang_zh")).addOption("en", this.t("lang_en")).setValue(this.plugin.settings.language).onChange(async (value) => {
